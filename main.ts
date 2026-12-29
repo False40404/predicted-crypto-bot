@@ -1,18 +1,48 @@
-// Sandbox entrypoint for predicted-crypto-week-02 (program/v1, Node 22, standard library only).
-// Copies PREDICTED.json from the repository root (/bot) to /output/PREDICTED.json.
-// Live trading runs on your own infrastructure using starter/node/bot.mjs or starter/python/main.py;
-// this sandbox runs with no network and env_secrets: false.
+// Northstar Slow Momentum — entrypoint for the predicted-crypto-week-02 sandbox run.
+// The live bot (node/bot.mjs) trades on our own machine; this program only has to
+// hand the bind-by-receipt file to the grader, so it validates PREDICTED.json
+// before copying it into the output directory and fails loudly if it is malformed.
 
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const repoDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const receiptPath = join(repoDir, 'PREDICTED.json');
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
+let raw: string;
 try {
-  copyFileSync(join(BOT_DIR, 'PREDICTED.json'), join(OUTPUT_DIR, 'PREDICTED.json'));
-} catch (err) {
-  console.error(`PREDICTED.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
+  raw = readFileSync(receiptPath, 'utf8');
+} catch {
+  console.error(`Northstar entrypoint: cannot read ${receiptPath}`);
   process.exit(1);
 }
+
+let receipt: Record<string, unknown>;
+try {
+  receipt = JSON.parse(raw) as Record<string, unknown>;
+} catch {
+  console.error('Northstar entrypoint: PREDICTED.json is not valid JSON');
+  process.exit(1);
+}
+
+const requiredFields = ['handle', 'order', 'receipt'];
+const missing = requiredFields.filter((field) => !(field in receipt));
+if (missing.length > 0) {
+  console.error(`Northstar entrypoint: PREDICTED.json lacks fields: ${missing.join(', ')}`);
+  process.exit(1);
+}
+
+const order = receipt.order as Record<string, unknown>;
+const signedReceipt = receipt.receipt as Record<string, unknown>;
+if (order.agent_id !== signedReceipt.agent_id || order.id !== signedReceipt.order_id) {
+  console.error('Northstar entrypoint: order and receipt disagree on agent or order id');
+  process.exit(1);
+}
+
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, 'PREDICTED.json'), raw.endsWith('\n') ? raw : `${raw}\n`);
+console.log(
+  `Northstar entrypoint: bound agent ${String(receipt.handle)} ` +
+    `via order ${String(order.client_order_id)}`,
+);
