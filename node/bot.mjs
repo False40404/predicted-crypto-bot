@@ -51,6 +51,22 @@ async function api(path, init = {}) {
   return body;
 }
 
+// predicted.gg list endpoints return {items:[...]}; tolerate other wrappers.
+function asList(body) {
+  if (Array.isArray(body)) return body;
+  for (const k of ['items', 'positions', 'data', 'results']) {
+    if (Array.isArray(body?.[k])) return body[k];
+    if (body?.[k] && typeof body[k] === 'object') {
+      const nested = asList(body[k]);
+      if (nested.length) return nested;
+    }
+  }
+  return [];
+}
+function unwrap(body) {
+  return body?.data && !Array.isArray(body.data) && typeof body.data === 'object' ? body.data : body;
+}
+
 async function fetchPrices() {
   const out = {};
   for (const sym of SYMBOLS) {
@@ -102,10 +118,13 @@ async function tick() {
   const [account, positionsBody, prices] = await Promise.all([
     api('/v1/account'), api('/v1/positions'), fetchPrices(),
   ]);
-  const equity = parseFloat(account.equity || account.cash || '100000');
+  const acct = unwrap(account);
+  const equity = parseFloat(acct.equity || acct.cash || '100000');
   const positions = {};
-  for (const p of positionsBody.positions || positionsBody || []) {
-    if (SYMBOLS.includes(p.symbol)) positions[p.symbol] = parseFloat(p.qty || p.quantity || '0');
+  for (const p of asList(positionsBody)) {
+    if (SYMBOLS.includes(p.symbol)) {
+      positions[p.symbol] = parseFloat(p.qty || p.quantity || p.position_qty || p.amount || '0');
+    }
   }
   let invested = 0;
   for (const sym of SYMBOLS) {
